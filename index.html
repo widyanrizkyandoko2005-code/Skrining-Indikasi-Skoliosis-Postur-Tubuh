@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skrining Asimetri Postur</title>
+<style>
+  :root { --utama:#1d6f8c; --gelap:#123b4a; --hijau:#2a9d8f; --merah:#c1121f; --abu:#6b7280; --latar:#f4f7f9; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:Arial, Helvetica, sans-serif; background:var(--latar); color:#1f2937; }
+  header { background:var(--gelap); color:#fff; padding:20px 16px; text-align:center; }
+  header h1 { margin:0 0 6px; font-size:22px; }
+  header p { margin:0; font-size:14px; opacity:.85; }
+  main { max-width:960px; margin:0 auto; padding:16px; }
+  .kartu { background:#fff; border-radius:12px; padding:16px; margin-bottom:16px; box-shadow:0 1px 4px rgba(0,0,0,.08); }
+  .kartu h2 { margin:0 0 10px; font-size:17px; color:var(--gelap); }
+  .petunjuk li { margin-bottom:6px; font-size:14px; }
+  .tombol { display:inline-block; padding:10px 18px; border:none; border-radius:8px; background:var(--utama); color:#fff; font-size:15px; cursor:pointer; margin:4px 6px 4px 0; }
+  .tombol.sekunder { background:#e5e7eb; color:#111; }
+  .tombol:disabled { opacity:.5; cursor:not-allowed; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media (max-width:720px) { .grid { grid-template-columns:1fr; } }
+  canvas { width:100%; max-width:420px; aspect-ratio:1/1; background:#111; border-radius:10px; display:block; margin:0 auto; }
+  #hasilUtama { font-size:20px; font-weight:bold; text-align:center; padding:14px; border-radius:10px; background:#eef2f5; margin-bottom:14px; }
+  .bar { margin-bottom:10px; }
+  .bar-label { display:flex; justify-content:space-between; font-size:14px; margin-bottom:4px; }
+  .bar-luar { background:#e5e7eb; border-radius:6px; height:16px; overflow:hidden; }
+  .bar-isi { height:100%; width:0; background:var(--utama); transition:width .2s; }
+  #status { font-size:13px; color:var(--abu); text-align:center; margin-top:8px; }
+  .peringatan { font-size:13px; color:#7c2d12; background:#fff7ed; border-left:4px solid #f97316; padding:10px 12px; border-radius:6px; }
+  footer { text-align:center; font-size:12px; color:var(--abu); padding:16px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Skrining Indikasi Skoliosis Berdasarkan Postur Tubuh</h1>
+  <p>Model machine learning dari Teachable Machine (Pose Project)</p>
+</header>
+
+<main>
+  <section class="kartu">
+    <h2>Cara pemakaian</h2>
+    <ol class="petunjuk">
+      <li>Berdiri <b>membelakangi kamera</b>, jarak 2–3 meter, seluruh tubuh dari kepala sampai kaki masuk ke layar.</li>
+      <li>Pakai kaus ketat, rambut diikat, kaki selebar bahu, lengan rileks di samping badan.</li>
+      <li>Klik <b>Mulai Kamera</b> dan izinkan akses kamera. Atau klik <b>Unggah Foto</b> untuk memakai foto tampak belakang.</li>
+      <li>Diam ±5 detik, lalu lihat hasil yang paling sering muncul.</li>
+    </ol>
+    <div id="kotakLink" style="margin-bottom:10px;">
+      <label for="inputLink" style="font-size:14px;font-weight:bold;">Link model Teachable Machine</label><br>
+      <input id="inputLink" type="url" placeholder="https://teachablemachine.withgoogle.com/models/...../"
+             style="width:100%;padding:9px;margin-top:6px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;">
+    </div>
+    <button class="tombol" id="btnMulai">Mulai Kamera</button>
+    <button class="tombol sekunder" id="btnStop" disabled>Hentikan</button>
+    <label class="tombol sekunder" for="inputFoto">Unggah Foto</label>
+    <input type="file" id="inputFoto" accept="image/*" hidden>
+  </section>
+
+  <section class="grid">
+    <div class="kartu">
+      <h2>Kamera / Foto</h2>
+      <canvas id="kanvas" width="400" height="400"></canvas>
+      <div id="status">Model belum dimuat.</div>
+    </div>
+    <div class="kartu">
+      <h2>Hasil</h2>
+      <div id="hasilUtama">–</div>
+      <div id="daftarBar"></div>
+    </div>
+  </section>
+
+  <section class="kartu">
+    <p class="peringatan">
+      <b>Penting:</b> alat ini hanya untuk edukasi dan skrining awal asimetri postur, <b>bukan alat diagnosis skoliosis</b>.
+      Diagnosis memerlukan pemeriksaan dokter dan rontgen tulang belakang. Bila hasil menunjukkan asimetri,
+      konsultasikan ke dokter atau fasilitas kesehatan.
+    </p>
+  </section>
+</main>
+
+<footer>Dibuat oleh [grup 1] · Fakultas Kedokteran Universitas Negeri Surabaya · 2026</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@1.3.1/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@teachablemachine/pose@0.8/dist/teachablemachine-pose.min.js"></script>
+<script>
+  // =====================================================================
+  // GANTI BARIS INI dengan link model dari Teachable Machine
+  // (Export Model → Tensorflow.js → Upload my model → salin link).
+  // Link harus diakhiri tanda garis miring "/".
+  const MODEL_URL = "https://teachablemachine.withgoogle.com/models/GANTI_DENGAN_ID_MODEL/";
+  // =====================================================================
+
+  // Warna batang hasil per kelas (urutkan sesuai nama kelas di Teachable Machine).
+  const WARNA_KELAS = {
+    "Postur Simetris": "#2a9d8f",
+    "Asimetri Postur": "#c1121f",
+    "Bukan Posisi Pemeriksaan": "#6b7280"
+  };
+  // Kolom isian link hanya tampil bila MODEL_URL belum diganti.
+  if (MODEL_URL.indexOf("GANTI_DENGAN_ID_MODEL") === -1) {
+    document.getElementById("kotakLink").style.display = "none";
+  }
+
+  const UKURAN = 400;
+  const AMBANG_TITIK = 0.5;
+
+  let model, webcam, berjalan = false, jumlahKelas = 0;
+  const kanvas = document.getElementById("kanvas");
+  const ctx = kanvas.getContext("2d");
+  const statusEl = document.getElementById("status");
+  const hasilUtama = document.getElementById("hasilUtama");
+  const daftarBar = document.getElementById("daftarBar");
+
+  function ambilLinkModel() {
+    // Pakai link di MODEL_URL bila sudah diganti; bila belum, pakai link dari kolom isian.
+    let link = MODEL_URL;
+    if (link.indexOf("GANTI_DENGAN_ID_MODEL") !== -1) {
+      link = document.getElementById("inputLink").value.trim();
+    }
+    if (!link) throw new Error("Link model belum diisi");
+    if (link.charAt(link.length - 1) !== "/") link = link + "/";
+    return link;
+  }
+
+  async function muatModel() {
+    if (model) return;
+    statusEl.textContent = "Memuat model...";
+    const link = ambilLinkModel();
+    model = await tmPose.load(link + "model.json", link + "metadata.json");
+    jumlahKelas = model.getTotalClasses();
+    daftarBar.innerHTML = "";
+    const semuaKelas = model.getClassLabels();
+    for (let i = 0; i < semuaKelas.length; i++) {
+      const nama = semuaKelas[i];
+      const warna = WARNA_KELAS[nama] || "#1d6f8c";
+
+      const bar = document.createElement("div");
+      bar.className = "bar";
+
+      const label = document.createElement("div");
+      label.className = "bar-label";
+      const teksNama = document.createElement("span");
+      teksNama.textContent = nama;
+      const teksPersen = document.createElement("span");
+      teksPersen.className = "persen";
+      teksPersen.textContent = "0%";
+      label.appendChild(teksNama);
+      label.appendChild(teksPersen);
+
+      const luar = document.createElement("div");
+      luar.className = "bar-luar";
+      const isi = document.createElement("div");
+      isi.className = "bar-isi";
+      isi.style.background = warna;
+      luar.appendChild(isi);
+
+      bar.appendChild(label);
+      bar.appendChild(luar);
+      daftarBar.appendChild(bar);
+    }
+    statusEl.textContent = "Model siap.";
+  }
+
+  async function prediksiDari(sumber) {
+    const { pose, posenetOutput } = await model.estimatePose(sumber);
+    const hasil = await model.predict(posenetOutput);
+    tampilkanHasil(hasil);
+    return pose;
+  }
+
+  function tampilkanHasil(hasil) {
+    const bar = daftarBar.querySelectorAll(".bar");
+    let terbaik = hasil[0];
+    hasil.forEach((h, i) => {
+      const p = Math.round(h.probability * 100);
+      bar[i].querySelector(".persen").textContent = p + "%";
+      bar[i].querySelector(".bar-isi").style.width = p + "%";
+      if (h.probability > terbaik.probability) terbaik = h;
+    });
+    hasilUtama.textContent = terbaik.className + " (" + Math.round(terbaik.probability * 100) + "%)";
+    hasilUtama.style.background = (WARNA_KELAS[terbaik.className] || "#1d6f8c") + "22";
+  }
+
+  function gambarPose(pose) {
+    if (pose) {
+      tmPose.drawKeypoints(pose.keypoints, AMBANG_TITIK, ctx);
+      tmPose.drawSkeleton(pose.keypoints, AMBANG_TITIK, ctx);
+    }
+  }
+
+  async function loop() {
+    if (!berjalan) return;
+    webcam.update();
+    const pose = await prediksiDari(webcam.canvas);
+    ctx.drawImage(webcam.canvas, 0, 0, UKURAN, UKURAN);
+    gambarPose(pose);
+    requestAnimationFrame(loop);
+  }
+
+  document.getElementById("btnMulai").addEventListener("click", async () => {
+    try {
+      await muatModel();
+      statusEl.textContent = "Menyalakan kamera...";
+      webcam = new tmPose.Webcam(UKURAN, UKURAN, true);
+      await webcam.setup();
+      await webcam.play();
+      berjalan = true;
+      document.getElementById("btnMulai").disabled = true;
+      document.getElementById("btnStop").disabled = false;
+      statusEl.textContent = "Kamera aktif.";
+      requestAnimationFrame(loop);
+    } catch (e) {
+      statusEl.textContent = "Gagal: " + e.message + ". Periksa link model dan izin kamera (situs harus https).";
+    }
+  });
+
+  document.getElementById("btnStop").addEventListener("click", () => {
+    berjalan = false;
+    if (webcam) webcam.stop();
+    document.getElementById("btnMulai").disabled = false;
+    document.getElementById("btnStop").disabled = true;
+    statusEl.textContent = "Kamera dihentikan.";
+  });
+
+  document.getElementById("inputFoto").addEventListener("change", async (ev) => {
+    const file = ev.target.files[0];
+    if (!file) return;
+    try {
+      await muatModel();
+      document.getElementById("btnStop").click();
+      const img = new Image();
+      img.onload = async () => {
+        // Potong foto menjadi persegi di tengah agar sama dengan data latih.
+        const sisi = Math.min(img.width, img.height);
+        ctx.fillStyle = "#111";
+        ctx.fillRect(0, 0, UKURAN, UKURAN);
+        ctx.drawImage(img, (img.width - sisi) / 2, (img.height - sisi) / 2, sisi, sisi, 0, 0, UKURAN, UKURAN);
+        const pose = await prediksiDari(kanvas);
+        gambarPose(pose);
+        statusEl.textContent = "Hasil dari foto: " + file.name;
+      };
+      img.src = URL.createObjectURL(file);
+    } catch (e) {
+      statusEl.textContent = "Gagal: " + e.message;
+    }
+  });
+</script>
+</body>
+</html>
